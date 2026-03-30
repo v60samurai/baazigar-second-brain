@@ -85,33 +85,33 @@ Savings per month (10 sessions/day): ~16.2M tokens
 
 ## Quick Start
 
+**Option 1 — One command (no git required):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/v60samurai/baazigar-second-brain/main/install.sh | bash
+```
+
+**Option 2 — Clone and run:**
 ```bash
 git clone https://github.com/v60samurai/baazigar-second-brain.git
 cd baazigar-second-brain
 ./install.sh
 ```
 
-The installer:
-1. Deploys three hook scripts to `~/.claude/hooks/`
-2. Adds a `source` line to your existing `session-start.sh` (or creates one)
-3. Wires hooks into `~/.claude/settings.json` (or warns if it already exists)
-4. Creates `~/Second-Brain` Obsidian vault from template
-
-**Already have a settings.json?** The installer won't auto-merge (JSON merge in bash is fragile). It warns and points you to [docs/manual-setup.md](docs/manual-setup.md) for the exact JSON to copy-paste.
+The installer handles everything automatically: hook deployment, settings.json merge, and vault creation. If Claude Code isn't installed yet, it tells you exactly where to get it.
 
 ---
 
 ## Post-Install Steps
 
-These are manual, one-time actions the installer can't do for you:
+Two manual steps the installer can't do for you:
 
-1. **Restart Claude Code** to load the new hooks
-2. **Add hooks to settings.json** if the installer warned (see [docs/manual-setup.md](docs/manual-setup.md))
-3. **Kill the live observer** -- remove the claude-mem observer hook from your settings.json if you have one
-4. **Install Obsidian** from [obsidian.md](https://obsidian.md) (free, no account needed)
-5. Open `~/Second-Brain` as vault in Obsidian
-6. Install **Claude Code MCP** plugin in Obsidian (Settings > Community plugins > search "Claude Code MCP" by iansinnott)
-7. **Enable AutoDream** in Claude Code: run `/memory` and toggle AutoDream ON
+1. **Install Obsidian** → [obsidian.md](https://obsidian.md) (free, no account)
+   Open `~/Second-Brain` as your vault.
+
+2. **Install Claude Code MCP plugin** in Obsidian
+   Settings › Community plugins › search **"Claude Code MCP"** by iansinnott
+
+Then restart Claude Code. That's it.
 
 ---
 
@@ -233,8 +233,6 @@ baazigar-second-brain/
     CLAUDE.md                    Global CLAUDE.md template for new users
 
   docs/
-    manual-setup.md              Manual settings.json patching guide
-
   examples/
     CONTEXT.md                   Real session snapshot output
     vault-query.md               Vault query conversation example
@@ -591,8 +589,7 @@ The second brain doesn't replace claude-mem's search index. If you use claude-me
 - Fallback: ask Claude to `grep -r "your query" ~/Second-Brain/`
 
 **install.sh says "settings.json exists but is missing hook entries"**
-- This is expected. The installer won't auto-merge JSON.
-- Follow [docs/manual-setup.md](docs/manual-setup.md) to add the hook entries manually.
+- This is expected. Follow the inline instructions printed by the installer to add the hook entries manually.
 
 ---
 
@@ -645,7 +642,7 @@ What it removes:
 What it preserves (your data):
 - `~/Second-Brain` vault (remove manually: `rm -rf ~/Second-Brain`)
 - CONTEXT.md files (remove: `find ~/.claude/projects -name CONTEXT.md -delete`)
-- settings.json hook entries (remove manually per [docs/manual-setup.md](docs/manual-setup.md))
+- settings.json hook entries (remove manually using the inline instructions printed by the installer)
 
 ---
 
