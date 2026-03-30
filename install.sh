@@ -1,16 +1,7 @@
 #!/bin/bash
 # install.sh — Baazigar Second Brain for Claude Code
-# Token-efficient cross-session memory system.
-#
-# What this does:
-#   1. Copies hook scripts to ~/.claude/hooks/
-#   2. Adds a source line to your session-start.sh (or creates one)
-#   3. Patches settings.json with Stop + UserPromptSubmit hooks (or warns if exists)
-#   4. Copies Obsidian vault template to ~/Second-Brain
-#
-# Prerequisites: macOS/Linux, Claude Code CLI, bash
-#
-# TO UNINSTALL: run ./uninstall.sh or see docs/manual-setup.md
+# One-command installer. Handles settings.json merge automatically.
+# Usage: curl -fsSL https://raw.githubusercontent.com/v60samurai/baazigar-second-brain/main/install.sh | bash
 
 set -euo pipefail
 
@@ -21,54 +12,126 @@ BLUE='\033[0;34m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-info()    { printf "${BLUE}>${NC} %s\n" "$1"; }
-success() { printf "${GREEN}+${NC} %s\n" "$1"; }
-warn()    { printf "${YELLOW}!${NC} %s\n" "$1"; }
-error()   { printf "${RED}x${NC} %s\n" "$1"; exit 1; }
+info()     { printf "${BLUE}>${NC} %s\n" "$1"; }
+success()  { printf "${GREEN}✓${NC} %s\n" "$1"; }
+warn()     { printf "${YELLOW}!${NC} %s\n" "$1"; }
+error()    { printf "${RED}✗${NC} %s\n" "$1"; exit 1; }
+
+# Checklist state — populated during install, printed at end
+CHECKLIST=()
+add_ok()   { CHECKLIST+=("  ${GREEN}✅${NC} $1"); }
+add_warn() { CHECKLIST+=("  ${YELLOW}⚠️${NC}  $1"); }
 
 echo ""
 printf "  ${BOLD}Baazigar Second Brain for Claude Code${NC}\n"
 echo "  ────────────────────────────────────────"
 echo ""
 
-# Prerequisites
-command -v claude >/dev/null 2>&1 || error "Claude Code CLI not found. Install from https://claude.ai/code"
+# ─── Phase 2: Pre-flight checks ───────────────────────────────────
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+info "Checking prerequisites..."
+
+if ! command -v claude >/dev/null 2>&1; then
+  printf "\n  ${RED}✗ Claude Code not found.${NC}\n"
+  echo ""
+  echo "  Install Claude Code first:"
+  echo "  → https://claude.ai/code"
+  echo ""
+  echo "  Then re-run this installer."
+  echo ""
+  exit 1
+fi
+success "Claude Code found ($(claude --version 2>/dev/null | head -1 || echo 'version unknown'))"
+
+PYTHON=""
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON="python3"
+  success "Python 3 found (settings.json auto-merge enabled)"
+else
+  warn "Python 3 not found — settings.json will need manual update if it already exists"
+fi
+
+# ─── Phase 3: Source detection (clone+run vs curl|bash) ───────────
+
+# Detect if running from a cloned repo or piped from curl
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hooks/session-stop.sh" ]; then
+  REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  HOOKS_SRC="$REPO_DIR/hooks"
+  VAULT_SRC="$REPO_DIR/vault-template"
+  SETTINGS_SRC="$REPO_DIR/claude-config/settings-hooks-only.json"
+else
+  # Running via curl | bash — download all needed files to a temp dir
+  TMPDIR_INSTALL=$(mktemp -d)
+  trap '[ -n "${TMPDIR_INSTALL:-}" ] && rm -rf "$TMPDIR_INSTALL"' EXIT
+  info "Downloading files..."
+  BASE_URL="https://raw.githubusercontent.com/v60samurai/baazigar-second-brain/main"
+
+  # Hook scripts
+  mkdir -p "$TMPDIR_INSTALL/hooks"
+  curl -fsSL "$BASE_URL/hooks/session-stop.sh"        -o "$TMPDIR_INSTALL/hooks/session-stop.sh"        || error "Download failed: session-stop.sh. Check your internet connection."
+  curl -fsSL "$BASE_URL/hooks/session-start-addon.sh" -o "$TMPDIR_INSTALL/hooks/session-start-addon.sh" || error "Download failed: session-start-addon.sh."
+  curl -fsSL "$BASE_URL/hooks/user-prompt-submit.sh"  -o "$TMPDIR_INSTALL/hooks/user-prompt-submit.sh"  || error "Download failed: user-prompt-submit.sh."
+
+  # Settings template
+  curl -fsSL "$BASE_URL/claude-config/settings-hooks-only.json" -o "$TMPDIR_INSTALL/settings-hooks-only.json" || error "Download failed: settings-hooks-only.json."
+
+  # Vault template — all files (enumerate explicitly; .gitkeep files create the directory structure)
+  mkdir -p \
+    "$TMPDIR_INSTALL/vault-template/00-inbox" \
+    "$TMPDIR_INSTALL/vault-template/01-projects" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/frameworks" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/companies" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/career" \
+    "$TMPDIR_INSTALL/vault-template/03-research" \
+    "$TMPDIR_INSTALL/vault-template/04-patterns" \
+    "$TMPDIR_INSTALL/vault-template/05-daily"
+  curl -fsSL "$BASE_URL/vault-template/CLAUDE.md"               -o "$TMPDIR_INSTALL/vault-template/CLAUDE.md" || error "Download failed: CLAUDE.md."
+  curl -fsSL "$BASE_URL/vault-template/04-patterns/frontend.md"  -o "$TMPDIR_INSTALL/vault-template/04-patterns/frontend.md" || error "Download failed: frontend.md."
+  curl -fsSL "$BASE_URL/vault-template/04-patterns/backend.md"   -o "$TMPDIR_INSTALL/vault-template/04-patterns/backend.md" || error "Download failed: backend.md."
+  # Create empty .gitkeep files for directory structure
+  touch \
+    "$TMPDIR_INSTALL/vault-template/00-inbox/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/01-projects/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/frameworks/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/companies/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/02-pm/career/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/03-research/.gitkeep" \
+    "$TMPDIR_INSTALL/vault-template/05-daily/.gitkeep"
+
+  HOOKS_SRC="$TMPDIR_INSTALL/hooks"
+  VAULT_SRC="$TMPDIR_INSTALL/vault-template"
+  SETTINGS_SRC="$TMPDIR_INSTALL/settings-hooks-only.json"
+fi
+
 HOOKS_DIR="$HOME/.claude/hooks"
 SETTINGS="$HOME/.claude/settings.json"
 VAULT_DIR="$HOME/Second-Brain"
 ADDON_MARKER="# baazigar-second-brain"
 
-# ─── 1. Deploy hooks ──────────────────────────────────────────────
+# ─── Phase 4: Deploy hooks ─────────────────────────────────────────
 
+echo ""
 info "Deploying hooks..."
 mkdir -p "$HOOKS_DIR"
 
-cp "$REPO_DIR/hooks/session-stop.sh" "$HOOKS_DIR/session-stop.sh"
-chmod +x "$HOOKS_DIR/session-stop.sh"
-success "session-stop.sh deployed"
+for hook in session-stop.sh user-prompt-submit.sh session-start-addon.sh; do
+  cp "$HOOKS_SRC/$hook" "$HOOKS_DIR/$hook.tmp"
+  chmod +x "$HOOKS_DIR/$hook.tmp"
+  mv "$HOOKS_DIR/$hook.tmp" "$HOOKS_DIR/$hook"
+done
+add_ok "Hook scripts deployed to ~/.claude/hooks/"
 
-cp "$REPO_DIR/hooks/user-prompt-submit.sh" "$HOOKS_DIR/user-prompt-submit.sh"
-chmod +x "$HOOKS_DIR/user-prompt-submit.sh"
-success "user-prompt-submit.sh deployed"
-
-cp "$REPO_DIR/hooks/session-start-addon.sh" "$HOOKS_DIR/session-start-addon.sh"
-chmod +x "$HOOKS_DIR/session-start-addon.sh"
-success "session-start-addon.sh deployed"
-
-# ─── 2. Wire session-start addon ──────────────────────────────────
-
-info "Wiring session-start addon..."
-
+# Wire session-start addon
 SESSION_START="$HOOKS_DIR/session-start.sh"
 
 if [ -f "$SESSION_START" ]; then
   if grep -q "$ADDON_MARKER" "$SESSION_START" 2>/dev/null; then
-    success "session-start.sh already has addon source line"
+    add_ok "session-start.sh already has addon (skipped)"
   else
-    printf '\n%s\n%s\n' "$ADDON_MARKER" '[ -f ~/.claude/hooks/session-start-addon.sh ] && source ~/.claude/hooks/session-start-addon.sh' >> "$SESSION_START"
-    success "Added addon source line to existing session-start.sh"
+    printf '\n%s\n%s\n' "$ADDON_MARKER" \
+      '[ -f ~/.claude/hooks/session-start-addon.sh ] && . ~/.claude/hooks/session-start-addon.sh' \
+      >> "$SESSION_START"
+    add_ok "session-start-addon.sh wired into existing session-start.sh"
   fi
 else
   cat > "$SESSION_START" << 'STARTEOF'
@@ -76,73 +139,157 @@ else
 # session-start.sh — Created by Baazigar Second Brain installer
 
 # baazigar-second-brain
-[ -f ~/.claude/hooks/session-start-addon.sh ] && source ~/.claude/hooks/session-start-addon.sh
+[ -f ~/.claude/hooks/session-start-addon.sh ] && . ~/.claude/hooks/session-start-addon.sh
 STARTEOF
   chmod +x "$SESSION_START"
-  success "Created session-start.sh with addon"
+  add_ok "session-start.sh created with addon"
 fi
 
-# ─── 3. Patch settings.json ───────────────────────────────────────
+# ─── Phase 5: settings.json auto-merge ────────────────────────────
 
-info "Checking settings.json..."
+merge_settings() {
+  local settings_file="$1"
+  local hooks_json="$2"
 
-NEEDS_MANUAL=false
+  python3 - "$settings_file" "$hooks_json" << 'PYEOF'
+import json, sys, os
+
+settings_path = sys.argv[1]
+new_hooks_raw = sys.argv[2]
+
+try:
+    with open(settings_path) as f:
+        existing = json.load(f)
+except Exception as e:
+    print(f"ERROR: Could not parse {settings_path}: {e}", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    new_hooks = json.loads(new_hooks_raw)
+except Exception as e:
+    print(f"ERROR: Could not parse hook template JSON: {e}", file=sys.stderr)
+    sys.exit(1)
+
+if "hooks" not in existing:
+    existing["hooks"] = {}
+
+OUR_COMMANDS = {
+    "Stop":              "bash ~/.claude/hooks/session-stop.sh",
+    "UserPromptSubmit":  "bash ~/.claude/hooks/user-prompt-submit.sh",
+    "SessionStart":      "bash ~/.claude/hooks/session-start.sh",
+}
+
+for event, our_command in OUR_COMMANDS.items():
+    if event not in new_hooks or not new_hooks[event]:
+        continue
+    new_entry = new_hooks[event][0]
+
+    if event not in existing["hooks"]:
+        existing["hooks"][event] = [new_entry]
+        print(f"  added {event} hook", file=sys.stderr)
+    else:
+        all_commands = [
+            h.get("command", "")
+            for entry in existing["hooks"][event]
+            for h in entry.get("hooks", [])
+        ]
+        if our_command in all_commands:
+            print(f"  {event} hook already present (skipped)", file=sys.stderr)
+        else:
+            existing["hooks"][event].append(new_entry)
+            print(f"  appended {event} hook", file=sys.stderr)
+
+tmp_path = settings_path + ".baazigar.tmp"
+with open(tmp_path, "w") as f:
+    json.dump(existing, f, indent=2)
+    f.write("\n")
+os.replace(tmp_path, settings_path)
+print("OK", file=sys.stderr)
+PYEOF
+}
+
+echo ""
+info "Updating settings.json..."
+SETTINGS_MANUAL=false
 
 if [ ! -f "$SETTINGS" ]; then
-  cp "$REPO_DIR/claude-config/settings-hooks-only.json" "$SETTINGS"
-  success "Created settings.json with all hooks wired"
+  mkdir -p "$(dirname "$SETTINGS")"
+  cp "$SETTINGS_SRC" "$SETTINGS"
+  add_ok "settings.json created with all hooks"
+elif [ -n "$PYTHON" ]; then
+  if ! OUR_HOOKS=$(python3 - "$SETTINGS_SRC" << 'PYEOF'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        d = json.load(f)
+    print(json.dumps(d["hooks"]))
+except Exception as e:
+    print(f"Could not read hooks template: {e}", file=sys.stderr)
+    raise SystemExit(1)
+PYEOF
+); then
+    add_warn "Could not read hooks template — add hooks manually (see below)"
+    SETTINGS_MANUAL=true
+  elif merge_settings "$SETTINGS" "$OUR_HOOKS"; then
+    add_ok "settings.json updated (hooks merged)"
+  else
+    add_warn "settings.json merge failed — add hooks manually (see below)"
+    SETTINGS_MANUAL=true
+  fi
 else
-  # Check if Stop hook already exists
-  if grep -q '"Stop"' "$SETTINGS" 2>/dev/null; then
-    success "Stop hook already present in settings.json"
-  else
-    NEEDS_MANUAL=true
-  fi
-
-  if grep -q '"UserPromptSubmit"' "$SETTINGS" 2>/dev/null; then
-    success "UserPromptSubmit hook already present in settings.json"
-  else
-    NEEDS_MANUAL=true
-  fi
-
-  if [ "$NEEDS_MANUAL" = true ]; then
-    warn "settings.json exists but is missing hook entries."
-    warn "Add Stop and UserPromptSubmit hooks manually."
-    warn "See: docs/manual-setup.md"
-  fi
+  add_warn "settings.json exists but Python 3 unavailable — add hooks manually (see below)"
+  SETTINGS_MANUAL=true
 fi
 
-# ─── 4. Set up vault ──────────────────────────────────────────────
+# ─── Phase 6: Vault setup ─────────────────────────────────────────
 
-info "Setting up Obsidian vault template..."
+echo ""
+info "Setting up Obsidian vault..."
 
 if [ -d "$VAULT_DIR" ]; then
-  warn "~/Second-Brain already exists. Skipping vault creation."
+  add_ok "~/Second-Brain already exists (skipped)"
 else
-  cp -r "$REPO_DIR/vault-template" "$VAULT_DIR"
-  success "Vault created at ~/Second-Brain"
+  cp -r "$VAULT_SRC" "$VAULT_DIR"
+  add_ok "~/Second-Brain vault created from template"
 fi
 
-# ─── Done ──────────────────────────────────────────────────────────
+# ─── Phase 7: Final checklist ─────────────────────────────────────
 
 echo ""
 echo "  ────────────────────────────────────────"
-printf "  ${GREEN}${BOLD}Setup complete!${NC}\n"
-echo ""
-echo "  Next steps:"
-echo "  1. Restart Claude Code to load the new hooks"
-echo "  2. Install Obsidian (https://obsidian.md) and open ~/Second-Brain as vault"
-echo "  3. Install 'Claude Code MCP' Obsidian plugin (by iansinnott)"
-echo "  4. Enable AutoDream: in Claude Code, run /memory and toggle AutoDream ON"
-echo "  5. Add your existing notes to ~/Second-Brain/"
+printf "  ${GREEN}${BOLD}Installation complete${NC}\n"
 echo ""
 
-if [ "$NEEDS_MANUAL" = true ]; then
-  printf "  ${YELLOW}!${NC} You need to manually add hooks to settings.json.\n"
-  echo "  See: docs/manual-setup.md"
+for line in "${CHECKLIST[@]}"; do
+  printf "%b\n" "$line"
+done
+
+echo ""
+printf "  ${BOLD}Next — 2 manual steps:${NC}\n"
+echo ""
+echo "  1. Install Obsidian (free) → https://obsidian.md"
+echo "     Open ~/Second-Brain as your vault"
+echo ""
+echo "  2. Install Claude Code MCP plugin in Obsidian:"
+echo "     Settings › Community plugins › search 'Claude Code MCP' by iansinnott"
+echo ""
+echo "  Then restart Claude Code."
+echo ""
+
+if [ "$SETTINGS_MANUAL" = "true" ]; then
+  printf "  ${YELLOW}Manual step required — add these to ~/.claude/settings.json:${NC}\n"
+  echo ""
+  cat << 'JSONEOF'
+  In the "hooks" object, add:
+
+  "Stop": [{"matcher":"","hooks":[{"type":"command","command":"bash ~/.claude/hooks/session-stop.sh"}]}],
+  "UserPromptSubmit": [{"matcher":"","hooks":[{"type":"command","command":"bash ~/.claude/hooks/user-prompt-submit.sh"}]}],
+  "SessionStart": [{"matcher":"","hooks":[{"type":"command","command":"bash ~/.claude/hooks/session-start.sh"}]}]
+JSONEOF
   echo ""
 fi
 
-echo "  Enhanced summaries (optional): export SECOND_BRAIN_ENHANCE=1"
-echo "  Token savings: ~90% reduction in session-start overhead"
+echo "  Optional: export SECOND_BRAIN_ENHANCE=1  (Haiku-enhanced summaries)"
+echo "  Uninstall: curl -fsSL https://raw.githubusercontent.com/v60samurai/baazigar-second-brain/main/uninstall.sh | bash"
+echo "             (or run ./uninstall.sh if you cloned the repo)"
 echo ""
