@@ -144,5 +144,5 @@ if [ "$NEEDS_MANUAL" = true ]; then
 fi
 
 echo "  Enhanced summaries (optional): export SECOND_BRAIN_ENHANCE=1"
-echo "  Token savings: ~90%% reduction in session-start overhead"
+echo "  Token savings: ~90% reduction in session-start overhead"
 echo ""
